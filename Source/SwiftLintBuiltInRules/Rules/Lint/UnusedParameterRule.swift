@@ -67,6 +67,21 @@ struct UnusedParameterRule: Rule {
             """
             func f(_a: Int) {}
             """.asExample(configuration: allowUnderscorePrefixedNames),
+            """
+            List($history) { $historyItem in
+                Foo(url: historyItem.url)
+            }
+            """,
+            """
+            List($history) { $historyItem in
+                Foo(binding: $historyItem)
+            }
+            """,
+            """
+            List($history) { $_ in
+                Foo()
+            }
+            """,
         ]),
         triggeringExamples: #examples([
             """
@@ -118,8 +133,22 @@ struct UnusedParameterRule: Rule {
                 return a + c
             }
             """,
+            """
+            List($history) { ↓$historyItem in
+                Foo()
+            }
+            """,
         ]),
         corrections: #corrections([
+            """
+            List($history) { $historyItem in
+                Foo()
+            }
+            """: """
+            List($history) { $_ in
+                Foo()
+            }
+            """,
             """
             func f(a: Int) {}
             """: """
@@ -156,11 +185,16 @@ private extension UnusedParameterRule {
                       let previousToken = name.previousToken(viewMode: .sourceAccurate) else {
                     continue
                 }
+                if name.text == "$_" {
+                    continue
+                }
                 if configuration.allowUnderscorePrefixedNames, name.text.hasPrefix("_") {
                     continue
                 }
                 let startPosReplacement =
-                    if previousToken.tokenKind == .wildcard {
+                    if name.text.hasPrefix("$") {
+                        (name.positionAfterSkippingLeadingTrivia, "$_")
+                    } else if previousToken.tokenKind == .wildcard {
                         (previousToken.positionAfterSkippingLeadingTrivia, "_")
                     } else if case .identifier = previousToken.tokenKind {
                         (name.positionAfterSkippingLeadingTrivia, "_")
@@ -202,7 +236,8 @@ private extension UnusedParameterRule {
                 if declarations.onlyElement == .lookupBoundary {
                     return
                 }
-                for declaration in declarations.reversed() where declaration.declares(id: id) {
+                for declaration in declarations.reversed()
+                    where declaration.declares(id: id) || declaration.declares(id: "$" + id) {
                     if referencedDeclarations.insert(declaration).inserted {
                         return
                     }
